@@ -403,7 +403,7 @@ function toJsonExport(items) {
   // picked categories at the chosen depth. Both run through this store's own jobs and fetchPage.
   const TOP_PAGES = 2;
   const allGroups = () => GROUPS.map(g => g.id);
-  if (store.scanMode !== 'top' && store.scanMode !== 'deep') store.scanMode = store.groups.length === GROUPS.length ? 'top' : 'deep';
+  if (store.scanMode !== 'top' && store.scanMode !== 'deep') store.scanMode = store.lastScan ? 'deep' : 'top'; // people who already scan keep their categories and depth
   S.kw = '';
   function scanPlan() {
     const top = store.scanMode === 'top';
@@ -535,7 +535,7 @@ function toJsonExport(items) {
       if ((S.favOnly || S.tab === 'saved') && !fav.has(p.id)) return;
       if (S.newOnly && !p.isNew && !p.was) return;
       if (S.preset && !PRESETS[S.preset][1](p)) return;
-      if (q.length) { const t = (p.title + ' ' + p.cat).toLowerCase(); if (!q.every(w => t.includes(w))) return; }
+      if (q.length) { const t = (p.title + ' ' + (p.brand || '') + ' ' + p.cat).toLowerCase(); if (!q.every(w => t.includes(w))) return; }
       out.push(p);
     });
     return out.sort(S.preset === 'value' ? SORTS.unit[1] : SORTS[store.sort][1]);
@@ -821,7 +821,7 @@ header .search input::placeholder{color:#5f6368;opacity:1}
   function openPicker() {
     if (OFFSITE) { toast('Open ' + PLATFORM + ' to fetch live deals.'); return; }
     if (S.scanning) return;
-    sideOpen = false; S.pick = true; render();
+    sideOpen = false; S.kw = S.q; S.pick = true; render();
   }
   // Telegram setup, opened from the header.
   function tgModal() {
@@ -1097,7 +1097,7 @@ header .search input::placeholder{color:#5f6368;opacity:1}
       case 'scan': openPicker(); break;
       case 'pstart':
         if (store.scanMode !== 'top' && !store.groups.length) { toast('Pick at least one category'); break; }
-        if (store.scanMode === 'top' && S.kw.trim()) S.q = S.kw.trim();
+        if (store.scanMode === 'top') S.q = S.kw.trim();
         S.pick = false; render(); scan(); break;
       case 'mode': store.scanMode = el.dataset.v === 'deep' ? 'deep' : 'top'; save(); render(); break;
       case 'debug': copy(debugReport(), 'Debug report copied'); break;
