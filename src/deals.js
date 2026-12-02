@@ -341,7 +341,9 @@ function toJsonExport(items) {
  <button class="btn ghost full" data-act="selftest" style="margin-top:8px">${ic('check')}Run self-test</button>
  ${S.selfTest ? `<p class="note" style="margin-top:6px">Self-test: <b>${S.selfTest.pass ? 'PASS' : 'FAIL'}</b> · cards ${S.selfTest.cards}/5 · listing ${S.selfTest.listing}/1</p>` : `<p class="note" style="margin-top:6px">Self-test checks the parsers on sample data, in this tab.</p>`}`;
   }
-  const saveSoon = debounce(() => save(), 1200);
+  let savePending = false;
+  const saveLater = debounce(() => { savePending = false; save(); }, 1200);
+  const saveSoon = () => { savePending = true; saveLater(); };
   const P = {
     key: 'ims_v1', hostRe: /(^|\.)swiggy\.com$/,
     defaults: { groups: ['veg', 'dairy', 'staples'], depth: 2 },
@@ -1218,7 +1220,7 @@ header .search input::placeholder{color:#5f6368;opacity:1}
   const api = {
     build: BUILD,
     destroy() {
-      save(); // flush anything debounced before the replacement reads storage
+      if (savePending) save(); // flush captured prices before the replacement reads storage
       retired = true;
       try { if (S.scanning && S.ctl) { S.ctl.stop = true; if (S.ctl.abort) S.ctl.abort(); } } catch (e) { /* scan already over */ }
       clearTimeout(rq); clearTimeout(tt);
