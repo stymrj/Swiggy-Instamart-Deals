@@ -510,7 +510,7 @@ function toJsonExport(items) {
   const CSS = `
 :host{all:initial}
 *{box-sizing:border-box;margin:0}
-.app{--bg:#f4f5f8;--sf:#fff;--sf2:#eef0f4;--tx:#101218;--mt:#5f6573;--bd:#e2e5eb;--pr:#e8650a;--pr2:#c95406;--ac:#2b1d16;--on:#fff;--hd:#e8650a;--ok:#0b8a3d;--hot:#e0331f;
+.app{--bg:#f4f5f8;--sf:#fff;--sf2:#eef0f4;--tx:#101218;--mt:#5f6573;--bd:#e2e5eb;--pr:#e8650a;--pr2:#c95406;--ac:#fc8019;--on:#fff;--hd:#e8650a;--ok:#0b8a3d;--hot:#e0331f;
  position:absolute;inset:0;background:var(--bg);color:var(--tx);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
 .app.dark{--bg:#0d0f14;--sf:#161920;--sf2:#1e222b;--tx:#eef0f4;--mt:#9097a6;--bd:#2a2f3a;--pr:#ff9a4d;--pr2:#ff9a4d;--ok:#34c26b;--hot:#ff5a45}
 button,input,select{font:inherit;color:inherit}
@@ -709,6 +709,12 @@ kbd{border:1px solid var(--bd);border-radius:5px;padding:0 5px;font-size:11px;fo
  .picker{top:auto;bottom:0;left:0;transform:none;width:100%;max-height:88%;border-radius:20px 20px 0 0}
  .toast{bottom:calc(16px + env(safe-area-inset-bottom))}
 }
+/* store skin */
+.app{--bg:#f8f6f4;--sf:#fff;--sf2:#fff2e9;--tx:#1f1a17;--mt:#66605b;--bd:#efe5dd;--pr:#d35400;--pr2:#b34700;--ac:#fc8019;--on:#fff;--ok:#1ba672;--hot:#d63a2f;--sel:#fff0e5;--hbg:linear-gradient(135deg,#bf4f05,#a84000);--htx:#fff;--hmt:#ffe6d3;--hib:rgba(0,0,0,.16);--mk:#fff;--mkt:#e8650a;--hsb:#fff;--hsbt:#c95406}
+.app.dark{--bg:#16110e;--sf:#201915;--sf2:#2c221c;--tx:#f7efe9;--mt:#bfaea2;--bd:#3d3029;--pr:#ff9a4d;--pr2:#ffb880;--ac:#fc8019;--on:#fff;--ok:#5fd3a5;--hot:#ff8a80;--sel:#3a2618;--hbg:linear-gradient(135deg,#c24f04,#8f3a02)}
+header{background:var(--hbg);color:var(--htx);border-bottom:0;box-shadow:0 2px 8px rgba(0,0,0,.14)}header .logo small,header .flag{color:var(--hmt)}header .flag{background:var(--hib)}header .logo .mk{background:var(--mk);color:var(--mkt)}header .ib,header .hb{background:var(--hib);color:var(--htx);border-color:transparent}header .ib:hover,header .hb:hover{background:var(--hib);filter:brightness(1.15)}header .search input{background:#fff;color:#111;border-color:transparent}header .search input:focus{background:#fff;border-color:var(--hsb)}header .sb{background:var(--hsb);color:var(--hsbt)}header .dot{box-shadow:none}
+.card{border-radius:20px;border-color:var(--bd);box-shadow:0 4px 14px rgba(232,101,10,.08)}.btn,.sb,.ib,.hb,.search input,.tabs button,.chip{border-radius:99px}
+header .search input::placeholder{color:#5f6368;opacity:1}
 `;
   root.innerHTML = '<style>' + CSS + '</style><div class="app" id="app"></div>';
   const app = root.getElementById('app');
