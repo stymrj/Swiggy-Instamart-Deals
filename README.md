@@ -17,6 +17,7 @@ no account.
 - Unit price (per kg, litre or piece) with a value sort
 - One-tap presets: under ₹99, 50% off, save ₹100+, price drops, lowest ever,
   best value
+- Product search: type a product or brand and press Enter to search Swiggy Instamart itself, at any discount. Commas separate products (`atta, rice`)
 - Filters: search, category, brand, maximum price, minimum discount, stock,
   saved items · Shopping list with quantities, total and total savings
 - CSV and JSON export · Grid and list views, light and dark themes,
