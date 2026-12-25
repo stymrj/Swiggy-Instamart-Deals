@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.5.0 — 2026-12-25
+- The sidebar is gone, so deals use the full width. Filters sit in one row above the deals. Export, self-test and scan details open in a pop-up from the new Tools button.
+- A filter list you have open no longer closes while a scan is running.
+
 ## v2.4.0 — 2026-12-25
 - New: Auto search. Hunter runs up to 56 everyday searches by itself (eight lists, from grocery to electronics, plus your own words) and collects the biggest discounts. It stops at once if Swiggy refuses, and says why.
 - New: scan options like Amazon Now Deals: one-tap presets (Grocery steals, Biggest discounts, Wider search), discount, price and sort. They are in the scan dialog and on the first screen, for Top discounts, Auto search and Deep scan.

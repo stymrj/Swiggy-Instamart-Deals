@@ -168,8 +168,8 @@ session, copy a fresh one.
   Swiggy rate-limits aggressively.
 - **"Session expired".** Reload swiggy.com and log in again if asked.
 - **"No deals in these categories".** Try more categories or lower the
-  minimum discount in the menu.
-- **Still stuck?** Press **Run self-test** in the sidebar: it checks the
+  discount filter above the deals.
+- **Still stuck?** Press **Run self-test** in Tools: it checks the
   parsers on sample data. If it passes, the problem is the live session,
   store or location, not the code.
 - **Scheduled bot posts nothing / 403 in the Actions log.** The session
