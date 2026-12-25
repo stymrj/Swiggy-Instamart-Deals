@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  const BUILD = { version: '2.3.0' };
+  const BUILD = { version: '2.3.1' };
   const RELEASE_URL = 'https://satyamraj.in/Swiggy-Instamart-Deals/';
   function isNewerVersion(candidate, current) {
     const valid = /^\d+\.\d+\.\d+$/;
@@ -62,7 +62,10 @@
 // Fallbacks, in order: primary endpoint -> category-listing GET for the same
 // category -> passive capture of the page's own loads (kept from v1).
 // 429/403/5xx responses retry with exponential backoff + jitter (max 3).
-const IM_API = 'https://www.swiggy.com/api/instamart';
+// Instamart runs on swiggy.com/instamart and on its own site, instamart.in. Requests must go to
+// the site this tab is on: the browser blocks reading the other one.
+const IM_HOST = /(^|\.)(swiggy\.com|instamart\.in)$/;
+const IM_API = (IM_HOST.test(location.hostname) ? location.origin : 'https://www.swiggy.com') + '/api/instamart';
 const IM_BUILD_VERSION = '2.363.0';
 const GROUPS = [
   { id: 'veg', name: 'Fresh Vegetables', cName: 'Fresh Vegetables', tType: 'Speciality taxonomy 1', subs: [{ name: 'Fresh Vegetables', id: '6822eeeded32000001e25aa2' }, { name: 'Leafy and Seasonings', id: '6822eeeded32000001e25aa3' }, { name: 'Exotic Vegetables', id: '6822eeeded32000001e25aa4' }, { name: 'Cuts and sprouts', id: '6822eeeded32000001e25aa6' }] },
@@ -92,14 +95,16 @@ function diagnoseInstamartEmpty(o) {
   o = o || {};
   if (o.rateLimited || o.status === 429 || o.status === 403) return 'rate-limited';
   if (o.status === 401) return 'logged-out';
+  if (o.status === 202 || o.status === 405) return 'browser-check';
   if (o.hasStore === false) return 'no-store';
   if (!o.items) return 'category-empty';
   return 'ok';
 }
 function imDiagMessage(reason) {
   return {
-    'no-store': { title: 'No Instamart store detected', hint: 'Open swiggy.com/instamart with your delivery location set, then scan again — Hunter reads the dark-store id from that page.' },
+    'no-store': { title: 'No Instamart store detected', hint: 'Set your delivery location on Instamart, open any category, then scan again. Hunter reads the store id from that page.' },
     'rate-limited': { title: 'Swiggy rate-limited this tab', hint: 'Wait a minute or two, then scan again. Fewer categories per scan also helps.' },
+    'browser-check': { title: 'Swiggy is checking your browser', hint: 'Reload this page, wait until products show, then scan again.' },
     'logged-out': { title: 'Swiggy session expired', hint: 'Reload swiggy.com (log in again if asked), then scan again.' },
     'category-empty': { title: 'No deals in these categories', hint: 'Try more categories, or lower the minimum discount in the menu.' },
     '': { title: 'No deals found', hint: 'Try more categories, or lower the minimum discount in the menu.' }
@@ -131,6 +136,7 @@ function detectStoreIds(allowPrompt) {
   let pid = null, secid = null, sid = null;
   const fromStr = str => {
     if (!str || typeof str !== 'string') return;
+    str = str.replace(/\\+"/g, '"'); // JSON saved inside JSON
     try {
       const q = str.includes('?') ? str.split('?')[1] : (str.includes('=') ? str : '');
       if (q) { const p = new URLSearchParams(q); const a = p.get('primaryStoreId') || p.get('primary_store_id') || p.get('storeId') || p.get('store_id'); const b = p.get('secondaryStoreId') || p.get('secondary_store_id'); if (a && /^\d{4,}$/.test(a) && !pid) pid = a; if (b && /^\d{4,}$/.test(b) && !secid) secid = b; }
@@ -143,6 +149,7 @@ function detectStoreIds(allowPrompt) {
   try { const es = performance.getEntries(); for (let i = es.length - 1; i >= 0; i--) { if (pid && secid) break; const u = es[i] && es[i].name; if (u && /storeId|store_id|primaryStoreId|secondaryStoreId|instamart/i.test(u)) fromStr(u); } } catch (e) { /* ignore */ }
   try { ['__INITIAL_STATE__', '___INITIAL_STATE__', '__SWIGGY_GLOBAL__', '__PRELOADED_STATE__'].forEach(k => { if (pid && secid) return; const s = W[k]; if (s) fromStr(typeof s === 'string' ? s : JSON.stringify(s)); }); } catch (e) { /* ignore */ }
   try { ['localStorage', 'sessionStorage'].forEach(sn => { if (pid && secid) return; const st = W[sn]; if (st && st.length) for (let i = 0; i < st.length; i++) { try { fromStr(st.getItem(st.key(i))); } catch (e) { /* ignore */ } } }); } catch (e) { /* ignore */ }
+  try { if (!pid || !secid) document.cookie.split('; ').forEach(c => { try { c = decodeURIComponent(c); } catch (e) { /* not encoded */ } fromStr(c); }); } catch (e) { /* ignore */ }
   if ((!pid || !secid) && allowPrompt) {
     try { const manual = prompt('Could not auto-detect store ID. Paste your storeId (or storeId,secondaryStoreId):', ''); if (manual) { const parts = manual.split(',').map(s => s.trim()); if (parts[0]) pid = parts[0]; if (parts[1]) secid = parts[1]; } } catch (e) { /* ignore */ }
   }
@@ -260,18 +267,21 @@ function imEndpoints(cat, sub, storeIds, pageNo, offset) {
     body: { categoryName: cat.cName, filterName: sub.name, filterId: sub.id, taxonomyType: cat.tType || 'taxonomy 5', items_offset: String(offset === 0 ? 0 : 26), facets: [], sortAttribute: 'discountPercentHighToLow' } };
   return { method: 'GET', url: IM_API + '/category-listing/v2?categoryName=' + encodeURIComponent(cat.cName) + '&taxonomyType=' + encodeURIComponent(cat.tType) + '&offset=' + offset + '&' + q, body: null };
 }
+// Why the last request gave nothing. 202 and 405 are Swiggy's check that a real browser is asking.
+const imError = () => imLastStatus === 202 || imLastStatus === 405 ? 'Swiggy is checking your browser. Reload this page, wait until products show, then try again.'
+  : imLastStatus && imLastStatus !== 200 ? 'HTTP ' + imLastStatus : 'Instamart did not answer';
 // Typed search: Instamart's own search. Each answer carries the two offsets the next page needs.
 async function searchPage(job, page, ctl) {
   if (ctl.stop) return Object.assign([], { more: false });
   if (page === 1) { job.storeIds = detectStoreIds(false); job.next = { offset: 0, results: '0' }; }
   const ids = job.storeIds;
-  if (!ids.pid && !ids.sid) return Object.assign([], { more: false, error: 'No Instamart store detected. Open swiggy.com/instamart with your delivery location set, then search again.' });
+  if (!ids.pid && !ids.sid) return Object.assign([], { more: false, error: 'No Instamart store detected. Set your delivery location, open any category, then search again.' });
   imLastStatus = 0;
   const data = await apiRequest(IM_API + '/search/v2?offset=' + job.next.offset + '&ageConsent=false&storeId=' + ids.sid + '&primaryStoreId=' + ids.pid + '&secondaryStoreId=' + ids.secid, 'POST',
     { facets: [], sortAttribute: '', query: job.q, search_results_offset: job.next.results, page_type: 'INSTAMART_SEARCH_PAGE', is_pre_search_tag: false });
   const items = data ? parseInstamartCards(data, job.g.name, job.q) : [];
   const d = (data && data.data) || {}, offset = d.pageOffset && d.pageOffset.nextOffset;
-  if (!data) items.error = imLastStatus && imLastStatus !== 200 ? 'HTTP ' + imLastStatus : 'Instamart search did not answer';
+  if (!data) items.error = imError();
   items.more = !!items.length && offset != null && String(offset) !== String(job.next.offset);
   if (items.more) job.next = { offset, results: String(d.searchResultsOffset != null ? d.searchResultsOffset : 0) };
   return items;
@@ -299,7 +309,7 @@ async function fetchPage(job, page, ctl) {
     // old gate also demanded the last item be >50% off; see imShouldExpand.)
     if (imShouldExpand(items)) job.expand = true;
     if (!items.length) imDiag = { reason: diagnoseInstamartEmpty({ status: imLastStatus, items: 0, hasStore: true, rateLimited: imRateLimited }), detail: 'HTTP ' + imLastStatus };
-    if (!items.length && imLastStatus >= 400) items.error = 'HTTP ' + imLastStatus;
+    if (!items.length && (imLastStatus >= 400 || imLastStatus === 202)) items.error = imError();
     items.more = job.expand;
     return items;
   }
@@ -363,7 +373,7 @@ function toJsonExport(items) {
   const saveLater = debounce(() => { savePending = false; save(); }, 1200);
   const saveSoon = () => { savePending = true; saveLater(); };
   const P = {
-    key: 'ims_v1', hostRe: /(^|\.)swiggy\.com$/,
+    key: 'ims_v1', hostRe: IM_HOST,
     defaults: { groups: ['veg', 'dairy', 'staples'], depth: 2 },
     workers: 3,
     jobs: st => { const jobs = []; for (const g of GROUPS) if (st.groups.includes(g.id)) for (const sub of g.subs) jobs.push({ g, cat: g, sub, name: g.name + ' › ' + sub.name }); return jobs; },
@@ -517,7 +527,7 @@ function toJsonExport(items) {
     const worker = async () => { while (queue.length && !ctl.stop) await runJob(queue.shift()); };
     await Promise.all(Array.from({ length: (typeof P !== 'undefined' && P.workers) || 4 }, worker));
     // The store's own search gave nothing: look for the words in every category instead.
-    if (keyword && !S.products.size && !ctl.stop && !(P.locCheck && P.locCheck() === false) && !scanLog.some(r => /429|403|store/i.test(r.error))) {
+    if (keyword && !S.products.size && !ctl.stop && !(P.locCheck && P.locCheck() === false) && !scanLog.some(r => /429|403|store|browser/i.test(r.error))) {
       const more = P.jobs(Object.assign({}, store, { groups: allGroups() }));
       S.sweep = true; plan.depth = TOP_PAGES; ctl.depth = TOP_PAGES;
       S.total += more.length; scanInfo.jobs += more.length; scanInfo.checkedCategories = true;

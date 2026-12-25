@@ -80,7 +80,7 @@ Violentmonkey. A small Deals button appears on every swiggy.com page.
 
 ## Use
 
-1. Open swiggy.com/instamart and set your delivery location (Hunter reads
+1. Open swiggy.com/instamart or instamart.in and set your delivery location (Hunter reads
    your dark-store id from that page — no manual paste needed).
 2. Open Hunter, press **Choose & scan**, pick categories, press Scan.
 3. Heart a deal to save it; **Add to list** builds a shopping list.
@@ -151,7 +151,9 @@ session, copy a fresh one.
 
 ## Troubleshooting
 
-- **"No Instamart store detected".** Open swiggy.com/instamart with your
+- **"Swiggy is checking your browser".** Reload the page, wait until
+  products show, then search or scan again.
+- **"No Instamart store detected".** Open swiggy.com/instamart or instamart.in with your
   delivery location set, then scan again.
 - **"Rate-limited".** Wait a minute or two, then scan fewer categories.
   Swiggy rate-limits aggressively.

@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.3.1 — 2026-12-25
+- Fixed: Hunter now works on instamart.in, Instamart's own site. Before, it said "Open Swiggy Instamart" there and sent no requests. swiggy.com/instamart still works. With the userscript, update it once so it also runs on instamart.in.
+- The store id is also found in cookies and in nested saved data.
+- When Swiggy answers with its browser check, Hunter says so and what to do, instead of an unexplained empty result.
+
 ## v2.3.0 — 2026-12-24
 - Fixed: typing a product in the search box now searches Swiggy Instamart for it. Press Enter or the new Search button. Before, the box only filtered products a scan had already loaded, so it found nothing on a fresh panel.
 - Search results show every discount. The minimum-discount filter comes back when you change it or run a normal scan. If Swiggy Instamart's search returns nothing, Hunter checks every category for the words instead.

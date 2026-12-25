@@ -44,4 +44,12 @@ const wanted = ["'/search/v2?offset='", 'query: job.q', 'if (job.search) return 
 check('the store request carries the typed words', wanted.every(w => src.includes(w)));
 check('the box is a form with a Search button', /<form class="search"/.test(src) && /type="submit" class="go"/.test(src));
 check('dist is built from this source', dist.includes('livesearch') && dist.includes(src.match(/BUILD = \{ version: '([^']+)'/)[1]));
+
+// Instamart lives on two sites; requests must go to the one the tab is on.
+const api = hostname => new Function('location', src.match(/const IM_HOST = .*\n(?:\/\/.*\n)*const IM_API = .*/)[0] + '\nreturn [IM_HOST.test(location.hostname), IM_API];')({ hostname, origin: 'https://' + hostname });
+check('instamart.in: works, and asks instamart.in', String(api('instamart.in')) === 'true,https://instamart.in/api/instamart');
+check('swiggy.com: works, and asks swiggy.com', String(api('www.swiggy.com')) === 'true,https://www.swiggy.com/api/instamart');
+check('other sites are not taken for Instamart', !api('notinstamart.in')[0] && !api('instamart.in.example.com')[0]);
+const script = fs.readFileSync(path.join(__dirname, 'dist', 'instamart-deals.user.js'), 'utf8');
+check('userscript runs on both sites', script.includes('@match        https://instamart.in/*') && script.includes('@match        https://www.swiggy.com/*'));
 process.exit(fail);
