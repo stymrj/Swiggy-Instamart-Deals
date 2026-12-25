@@ -40,6 +40,16 @@ check('a search during a scan explains itself', !env.scans.length && env.toasts.
 env = { scans: [], toasts: [], offsite: true }; load(state(), env).searchStore('atta');
 check('a search away from the store explains itself', !env.scans.length && env.toasts.length === 1);
 
+// Auto search: the lists and the person's own words, each asked once.
+const af = src.indexOf('  // Auto search: Hunter runs a list'), at = src.indexOf('  // Scan options are a draft');
+if (af < 0 || at < af) throw new Error('auto search code not found in src/deals.js');
+const auto = store => new Function('store', src.slice(af, at) + '\nreturn { autoJobs, blocks, AUTO_LISTS };')(store);
+const all = auto({}), jobs = all.autoJobs();
+check('auto search: every list is on at first, no search twice', all.AUTO_LISTS.length === 8 && jobs.length === new Set(jobs.map(j => j.q.toLowerCase())).size && jobs.length === all.AUTO_LISTS.reduce((n, l) => n + l[2].length, 0));
+check('auto search: own words come first, once, and only picked lists run', auto({ autoLists: ['drinks'], autoWords: ' Tea,  basmati   rice , tea,, ' }).autoJobs().map(j => j.q).join('|').startsWith('Tea|basmati rice|juice|soft drink|coffee'));
+check('auto search: nothing picked means nothing to run', auto({ autoLists: [], autoWords: ' , ' }).autoJobs().length === 0);
+check('auto search: a refusal stops it, an empty answer does not', all.blocks('HTTP 403') && all.blocks('HTTP 429') && all.blocks('Swiggy is checking your browser. Reload') && !all.blocks('') && !all.blocks('Instamart did not answer'));
+
 const wanted = ["'/search/v2?offset='", 'query: job.q', 'if (job.search) return searchPage(job, page, ctl);'];
 check('the store request carries the typed words', wanted.every(w => src.includes(w)));
 check('the box is a form with a Search button', /<form class="search"/.test(src) && /type="submit" class="go"/.test(src));

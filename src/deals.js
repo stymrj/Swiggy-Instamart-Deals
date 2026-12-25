@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  const BUILD = { version: '2.3.1' };
+  const BUILD = { version: '2.4.0' };
   const RELEASE_URL = 'https://satyamraj.in/Swiggy-Instamart-Deals/';
   function isNewerVersion(candidate, current) {
     const valid = /^\d+\.\d+\.\d+$/;
@@ -157,13 +157,15 @@ function detectStoreIds(allowPrompt) {
 }
 // Instamart request with retry: 429/403/5xx back off exponentially (2s, 4s,
 // 8s + jitter), up to 3 attempts. Returns parsed JSON or null.
+// The page's fetch before Hunter starts listening to it, so a scan's own answers are not read twice.
+let imFetch = null;
 async function apiRequest(url, method, body, attempt) {
   attempt = attempt || 0;
   const headers = { accept: '*/*', 'accept-language': 'en-US,en;q=0.9', 'content-type': 'application/json', matcher: imMatcher(), 'x-build-version': imBuildVersion(), 'x-device-id': imDeviceId() };
   try {
     const opts = { method: method || 'GET', headers, credentials: 'include' };
     if (body) opts.body = JSON.stringify(body);
-    const res = await W.fetch(url, opts);
+    const res = await (imFetch || W.fetch).call(W, url, opts);
     imLastStatus = res.status;
     let json = null; try { json = await res.json(); } catch (e) { /* ignore */ }
     const limited = res.status === 429 || res.status === 403 || (json && (json.statusCode === 429 || json.statusCode === 403 || json.status === 429 || json.status === 403));
@@ -276,10 +278,15 @@ async function searchPage(job, page, ctl) {
   if (page === 1) { job.storeIds = detectStoreIds(false); job.next = { offset: 0, results: '0' }; }
   const ids = job.storeIds;
   if (!ids.pid && !ids.sid) return Object.assign([], { more: false, error: 'No Instamart store detected. Set your delivery location, open any category, then search again.' });
+  if (job.auto) await sleep(250 + Math.random() * 350); // many searches in a row: leave a gap between them
+  if (ctl.stop) return Object.assign([], { more: false });
   imLastStatus = 0;
-  const data = await apiRequest(IM_API + '/search/v2?offset=' + job.next.offset + '&ageConsent=false&storeId=' + ids.sid + '&primaryStoreId=' + ids.pid + '&secondaryStoreId=' + ids.secid, 'POST',
-    { facets: [], sortAttribute: '', query: job.q, search_results_offset: job.next.results, page_type: 'INSTAMART_SEARCH_PAGE', is_pre_search_tag: false });
-  const items = data ? parseInstamartCards(data, job.g.name, job.q) : [];
+  const ask = sortAttribute => apiRequest(IM_API + '/search/v2?offset=' + job.next.offset + '&ageConsent=false&storeId=' + ids.sid + '&primaryStoreId=' + ids.pid + '&secondaryStoreId=' + ids.secid, 'POST',
+    { facets: [], sortAttribute, query: job.q, search_results_offset: job.next.results, page_type: 'INSTAMART_SEARCH_PAGE', is_pre_search_tag: false });
+  const read = data => data ? parseInstamartCards(data, job.g.name, job.q) : [];
+  // Auto search wants the biggest discounts first; a typed search keeps Instamart's own order.
+  let data = await ask(job.auto && !job.plain ? 'discountPercentHighToLow' : ''), items = read(data);
+  if (job.auto && !job.plain && page === 1 && data && !items.length) { job.plain = true; data = await ask(''); items = read(data); }
   const d = (data && data.data) || {}, offset = d.pageOffset && d.pageOffset.nextOffset;
   if (!data) items.error = imError();
   items.more = !!items.length && offset != null && String(offset) !== String(job.next.offset);
@@ -362,11 +369,11 @@ function toJsonExport(items) {
   }
   function captureUI() {
     return `<div><h4>Scan</h4>
-  <p class="note">Hunter calls Instamart's own category APIs from this tab — pick categories and scan. If the APIs answer nothing, it still reads the product lists the page loads while you browse.</p>
+  <p class="note">Hunter asks Instamart from this tab: Top discounts, Auto search or the categories you pick. If Instamart answers nothing, it still reads the product lists the page loads while you browse.</p>
   <p class="note" style="margin-top:10px"><b>${S.products.size}</b> products found so far.</p></div>
- ${S.scanning ? `<button class="btn stop" data-act="stop">${ic('stop')}Stop scan</button>` : `<button class="btn" data-act="scan">${ic('scan')}Choose & scan</button>`}
- <button class="btn ghost full" data-act="autoscroll" style="margin-top:8px">${scrolling ? 'Stop scrolling' : 'Auto-scroll this page instead'}</button>
- <button class="btn ghost full" data-act="selftest" style="margin-top:8px">${ic('check')}Run self-test</button>
+ ${S.scanning ? `<button class="btn stop" data-act="stop">${ic('stop')}Stop scan</button>` : `<button class="btn" data-act="scan">${ic('scan')}Choose & scan</button><button class="btn ghost full" data-act="autosearch">${ic('search', 16)}Auto search</button>`}
+ <button class="btn ghost full" data-act="autoscroll">${scrolling ? 'Stop scrolling' : 'Auto-scroll this page instead'}</button>
+ <button class="btn ghost full" data-act="selftest">${ic('check')}Run self-test</button>
  ${S.selfTest ? `<p class="note" style="margin-top:6px">Self-test: <b>${S.selfTest.pass ? 'PASS' : 'FAIL'}</b> · cards ${S.selfTest.cards}/5 · listing ${S.selfTest.listing}/1</p>` : `<p class="note" style="margin-top:6px">Self-test checks the parsers on sample data, in this tab.</p>`}`;
   }
   let savePending = false;
@@ -391,7 +398,7 @@ function toJsonExport(items) {
       };
       // Products already rendered into the page when it loaded.
       try { if (W.___INITIAL_STATE___) push(W.___INITIAL_STATE___); } catch (e) { /* ignore */ }
-      const of = W.fetch;
+      const of = imFetch = W.fetch;
       W.fetch = function () {
         const p = of.apply(this, arguments);
         p.then(r => { try { if ((r.headers.get('content-type') || '').indexOf('json') >= 0) r.clone().json().then(push).catch(() => {}); } catch (e) { /* ignore */ } }).catch(() => {});
@@ -431,13 +438,14 @@ function toJsonExport(items) {
   // picked categories at the chosen depth. Both run through this store's own jobs and fetchPage.
   const TOP_PAGES = 2;
   const allGroups = () => GROUPS.map(g => g.id);
-  if (store.scanMode !== 'top' && store.scanMode !== 'deep') store.scanMode = store.lastScan ? 'deep' : 'top'; // people who already scan keep their categories and depth
+  if (!['top', 'auto', 'deep'].includes(store.scanMode)) store.scanMode = store.lastScan ? 'deep' : 'top'; // people who already scan keep their categories and depth
   S.kw = '';
   // Typed search. A term sent to the store shows every match at any discount; the discount filter
   // is back as soon as it is changed, or on the next scan.
   const SEARCH_PAGES = 3;
-  Object.assign(S, { searchTerm: '', sweep: false, anyDisc: false });
+  Object.assign(S, { searchTerm: '', sweep: false, anyDisc: false, anyPrice: false, keepFilters: false });
   const minDiscNow = () => S.anyDisc ? 0 : store.minDisc;
+  const maxPriceNow = () => S.anyPrice ? 0 : store.maxPrice;
   const searchActive = () => !!S.searchTerm && S.q.trim() === S.searchTerm;
   // Commas separate alternatives, spaces mean "and". A plural also matches its singular.
   const searchTerms = term => String(term || '').split(',').map(t => t.trim().replace(/\s+/g, ' ')).filter(Boolean).slice(0, 5);
@@ -449,7 +457,7 @@ function toJsonExport(items) {
   // A new scan drops the filters left over from the last search, and a new search drops every filter that could hide its results.
   function beginScan(keyword) {
     if (!keyword && searchActive() && !S.kw.trim()) S.q = '';
-    S.searchTerm = keyword; S.sweep = false; S.anyDisc = !!keyword;
+    S.searchTerm = keyword; S.sweep = false; S.anyDisc = S.anyPrice = !!keyword && !S.keepFilters; S.keepFilters = false;
     if (!keyword) return;
     S.q = keyword; S.tab = 'all';
     for (const k of ['brand', 'cat', 'drillCat', 'pack', 'unit', 'unitBase', 'priceBand', 'dealSignal', 'preset']) if (k in S) S[k] = '';
@@ -465,8 +473,51 @@ function toJsonExport(items) {
   }
   function scanPlan(keyword) {
     if (keyword) return { mode: 'search', depth: SEARCH_PAGES, st: store };
+    if (store.scanMode === 'auto') return { mode: 'auto', depth: AUTO_PAGES, st: store };
     const top = store.scanMode === 'top';
     return { mode: store.scanMode, depth: top ? TOP_PAGES : store.depth, st: top ? Object.assign({}, store, { groups: allGroups() }) : store };
+  }
+  // Auto search: Hunter runs a list of everyday searches by itself, biggest discounts first.
+  const AUTO_PAGES = 2, OWN_WORDS_MAX = 20;
+  const AUTO_LISTS = [
+    ['grocery', 'Everyday grocery', ['atta', 'rice', 'dal', 'cooking oil', 'ghee', 'masala', 'sugar', 'poha']],
+    ['breakfast', 'Dairy & breakfast', ['paneer', 'cheese', 'butter', 'eggs', 'bread', 'cereal', 'oats']],
+    ['snacks', 'Snacks & sweets', ['chips', 'namkeen', 'biscuits', 'chocolate', 'noodles', 'dry fruits', 'ice cream', 'cake']],
+    ['drinks', 'Drinks', ['juice', 'soft drink', 'tea', 'coffee', 'protein', 'energy drink']],
+    ['care', 'Beauty & personal care', ['shampoo', 'face wash', 'body wash', 'toothpaste', 'deodorant', 'sunscreen', 'makeup', 'hair oil']],
+    ['home', 'Home & cleaning', ['detergent', 'dishwash', 'floor cleaner', 'tissue', 'garbage bags', 'air freshener', 'storage', 'cookware']],
+    ['family', 'Baby & pets', ['diapers', 'baby wipes', 'baby food', 'dog food', 'cat food']],
+    ['tech', 'Electronics & more', ['earphones', 'charger', 'bulb', 'batteries', 'toys', 'stationery']]
+  ];
+  if (!Array.isArray(store.autoLists)) store.autoLists = AUTO_LISTS.map(l => l[0]);
+  if (typeof store.autoWords !== 'string') store.autoWords = '';
+  const ownWords = () => store.autoWords.split(',').map(w => w.trim().replace(/\s+/g, ' ')).filter(Boolean).slice(0, OWN_WORDS_MAX);
+  function autoJobs() {
+    const jobs = [], seen = new Set();
+    const add = (id, name, words) => {
+      for (const q of words) {
+        const key = q.toLowerCase(); if (seen.has(key)) continue; seen.add(key);
+        jobs.push({ g: { id, name }, name: name + ' › ' + q, kind: 'search', search: true, auto: true, q });
+      }
+    };
+    add('own', 'Your searches', ownWords());
+    for (const [id, name, words] of AUTO_LISTS) if (store.autoLists.includes(id)) add(id, name, words);
+    return jobs;
+  }
+  // Refused, or no store set: every other search would end the same way, so stop asking.
+  const blocks = error => /HTTP 4|checking your browser|No Instamart store/.test(error || '');
+  // Scan options are a draft until Scan is pressed.
+  const SCAN_PRESETS = [
+    ['steals', 'Grocery steals', '70%+ under ₹50', 70, 50, 'bag'],
+    ['high', 'Biggest discounts', '80%+ off', 80, 0, 'tag'],
+    ['wide', 'Wider search', '50%+ · any price', 50, 0, 'scan']
+  ];
+  const scanDraft = () => S.draft || (S.draft = { minDisc: store.minDisc, maxPrice: store.maxPrice, sort: store.sort, touched: false });
+  function commitDraft() {
+    const d = scanDraft();
+    Object.assign(store, { minDisc: d.minDisc, maxPrice: d.maxPrice, sort: d.sort });
+    S.anyDisc = S.anyPrice = false; S.draft = null; save();
+    return d.touched;
   }
   // Scan details: one row per category for the last scan.
   const scanLog = [];
@@ -487,8 +538,8 @@ function toJsonExport(items) {
     if (!scanInfo) return '';
     const bad = scanLog.filter(r => r.error).length;
     return `<div><h4>${ic('info', 15)}Scan details</h4>
-  <p class="note">${scanInfo.mode === 'search' ? 'Search' : scanInfo.mode === 'top' ? 'Top discounts' : 'Deep scan'} · up to ${scanInfo.depth} page${scanInfo.depth === 1 ? '' : 's'} each · ${scanLog.length} of ${scanInfo.jobs} ${scanInfo.mode === 'search' ? 'requests' : 'categories'} checked${bad ? ' · ' + bad + ' with problems' : ''}</p>
-  <details class="scan-log"><summary>Pages and products per category</summary>${scanLog.map(r => `<div class="${r.error ? 'bad' : ''}"><span>${esc(r.name)}</span><b>${r.pages} pg · ${r.items}</b>${r.error ? `<small>${esc(r.error)}</small>` : ''}</div>`).join('') || '<p class="note">Nothing fetched yet.</p>'}</details></div>`;
+  <p class="note">${scanInfo.mode === 'search' ? 'Search' : scanInfo.mode === 'auto' ? 'Auto search' : scanInfo.mode === 'top' ? 'Top discounts' : 'Deep scan'} · up to ${scanInfo.depth} page${scanInfo.depth === 1 ? '' : 's'} each · ${scanLog.length} of ${scanInfo.jobs} ${scanInfo.mode === 'search' ? 'requests' : scanInfo.mode === 'auto' ? 'searches' : 'categories'} checked${bad ? ' · ' + bad + ' with problems' : ''}</p>
+  <details class="scan-log"><summary>Pages and products per ${scanInfo.mode === 'auto' ? 'search' : 'category'}</summary>${scanLog.map(r => `<div class="${r.error ? 'bad' : ''}"><span>${esc(r.name)}</span><b>${r.pages} pg · ${r.items}</b>${r.error ? `<small>${esc(r.error)}</small>` : ''}</div>`).join('') || '<p class="note">Nothing fetched yet.</p>'}</details></div>`;
   }
   function debugReport() {
     return JSON.stringify({
@@ -496,15 +547,15 @@ function toJsonExport(items) {
       userscript: typeof GM_xmlhttpRequest === 'function', offsite: OFFSITE, time: new Date().toISOString(),
       scan: scanInfo ? Object.assign({ scanning: S.scanning, done: S.done, total: S.total, errors: S.errors }, scanInfo) : null,
       categories: scanLog,
-      settings: { scanMode: store.scanMode, groups: store.groups, depth: store.depth, minDisc: store.minDisc, maxPrice: store.maxPrice, sort: store.sort, stockOnly: !!store.stockOnly },
+      settings: { scanMode: store.scanMode, autoLists: store.autoLists, groups: store.groups, depth: store.depth, minDisc: store.minDisc, maxPrice: store.maxPrice, sort: store.sort, stockOnly: !!store.stockOnly },
       results: { products: S.products.size, shown: S.products.size ? filtered().length : 0, search: S.q, tab: S.tab }
     }, null, 2);
   }
   async function scan(keyword = '') {
     if (S.scanning) return;
     if (OFFSITE) { toast('Open ' + PLATFORM + ' to fetch live deals.'); return; }
-    const plan = scanPlan(keyword), jobs = keyword ? searchJobs(keyword) : P.jobs(plan.st);
-    if (!jobs.length) { toast('Pick at least one category'); return; }
+    const plan = scanPlan(keyword), jobs = keyword ? searchJobs(keyword) : plan.mode === 'auto' ? autoJobs() : P.jobs(plan.st);
+    if (!jobs.length) { toast(plan.mode === 'auto' ? 'Pick a list or type your own searches' : 'Pick at least one category'); return; }
     scanLog.length = 0; scanRows = new Map(); scanInfo = { mode: plan.mode, depth: plan.depth, jobs: jobs.length, started: new Date().toISOString() };
     S.scanning = true; S.ctl = { stop: false }; S.done = 0; S.errors = 0; S.total = jobs.length; S.startedAt = Date.now();
     beginScan(keyword);
@@ -516,6 +567,8 @@ function toJsonExport(items) {
           const items = await loggedFetch(job, page, ctl);
           const fresh = ingest(items);
           scheduleRender();
+          if (job.auto && blocks(items.error)) { queue.length = 0; scanInfo.blocked = items.error; }
+          if (job.auto && items.length && Math.max(...items.map(p => p.disc)) < store.minDisc) break; // sorted by discount: the next page is lower still
           // Stop on the last page, or when a page adds nothing and does not promise more.
           if (items.more === false) break; // v2: a page of already-seen items must not end the scan
         }
@@ -544,6 +597,7 @@ function toJsonExport(items) {
       return;
     }
     if (P.noLocation() && !S.products.size) { toast(P.noLocMsg); return; }
+    if (scanInfo.blocked) { toast('Auto search stopped. ' + scanInfo.blocked); return; }
     toast(ctl.stop ? 'Scan stopped' : `Scan complete · ${S.products.size} products` + (S.errors ? ` · ${S.errors} failed` : ''));
   }
 
@@ -603,7 +657,7 @@ function toJsonExport(items) {
       if (hid.has(p.id)) return;
       if (store.stockOnly && !p.inStock) return;
       if (p.disc < minDiscNow()) return;
-      if (store.maxPrice && p.price > store.maxPrice) return;
+      if (maxPriceNow() && p.price > maxPriceNow()) return;
       if (S.brand && p.brand !== S.brand) return;
       if (S.tab === 'all' && S.cat && p.cat.split(' › ')[0] !== S.cat) return;
       if ((S.favOnly || S.tab === 'saved') && !fav.has(p.id)) return;
@@ -665,7 +719,7 @@ header{display:flex;align-items:center;gap:10px;padding:0 18px;height:68px;flex:
 .logo small{display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px;line-height:1.3;margin-top:2px}
 .build-badge{display:inline-block;margin-left:7px;vertical-align:middle;background:var(--hib,var(--sf2));color:inherit;border-radius:99px;padding:2px 7px;font-size:10px;font-weight:700;line-height:1.3;white-space:nowrap}
 .update-banner{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 14px;background:var(--sf);color:var(--tx);border-bottom:1px solid var(--bd);font-size:12px;font-weight:650}.update-banner .btn{width:auto;height:30px;padding:0 12px;font-size:12px}
-.seg.modes{display:flex}.seg.modes button{flex:1;justify-content:center;height:36px}
+.seg.modes{display:flex}.seg.modes button{flex:1;padding:0 6px;white-space:nowrap;justify-content:center;height:36px}
 .scan-log summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--mt);margin-top:8px}.scan-log div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;padding:6px 0;border-bottom:1px solid var(--bd);font-size:12px}.scan-log div span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.scan-log div b{white-space:nowrap}.scan-log div small{flex-basis:100%;color:var(--hot)}.scan-log div.bad span{color:var(--hot)}
 .plat{font-style:normal;background:#ffd43b;color:#111;font-weight:800;border-radius:6px;padding:1px 7px;font-size:11.5px;letter-spacing:.01em;white-space:nowrap}
 .flag{font-size:10.5px;font-weight:800;background:rgba(255,255,255,.2);border-radius:5px;padding:0 6px;letter-spacing:.03em;text-transform:uppercase}
@@ -674,6 +728,10 @@ header{display:flex;align-items:center;gap:10px;padding:0 18px;height:68px;flex:
 .search input{width:100%;height:42px;border:0;border-radius:12px;padding:0 92px 0 40px;background:#fff;color:#111;outline:0;font-size:14px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .search input:focus{box-shadow:0 0 0 3px rgba(255,255,255,.35)}
 .search input::placeholder{color:#8a8f9b}
+.opt{display:block;margin-top:18px}.opt h5{font-size:12.5px;font-weight:700;color:var(--mt);margin:0 0 8px}.opt .fld{margin-top:10px}.opt h5+.fld{margin-top:0}.opt select{width:100%}
+.ptiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ptile{display:flex;align-items:center;gap:9px;text-align:left;padding:10px 12px;border:1px solid var(--bd);border-radius:14px;background:var(--sf)}.ptile .i{color:var(--pr);flex:none}.ptile b,.ptile small{display:block;line-height:1.3}.ptile b{font-size:13px}.ptile small{font-size:11.5px;color:var(--mt)}.ptile:hover,.ptile.on{border-color:var(--pr)}.ptile.on{background:var(--sel);box-shadow:inset 0 0 0 1px var(--pr)}
+.setup{max-width:640px;margin:0 auto 20px;background:var(--sf);border:1px solid var(--bd);border-radius:20px;padding:22px 24px}.setup h3{margin:0 0 14px}.setup>.btn{margin-top:22px}.setup.warn{display:flex;gap:12px;align-items:flex-start}.setup.warn .i{color:var(--hot);flex:none}.setup.warn p{color:var(--mt);margin-top:3px}
 .fld::placeholder{color:inherit;opacity:.75}
 .search .go{position:absolute;right:4px;height:34px;padding:0 14px;border-radius:9px;background:#15181e;color:#fff;font-size:13px;font-weight:700}.search .go:hover{background:#2c313b}
 .snote{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 16px;color:var(--mt);font-size:13.5px}.snote b{color:var(--tx)}
@@ -691,7 +749,7 @@ header{display:flex;align-items:center;gap:10px;padding:0 18px;height:68px;flex:
 .dot.on{background:#3ddc84}
 .prog{position:absolute;left:0;bottom:0;height:3px;background:var(--ac);transition:width .3s}
 .body{flex:1;display:flex;min-height:0}
-aside{width:284px;flex:none;background:var(--sf);border-right:1px solid var(--bd);overflow:auto;padding:22px 20px 40px;display:flex;flex-direction:column;gap:28px}
+aside{width:284px;flex:none;background:var(--sf);border-right:1px solid var(--bd);overflow:auto;padding:22px 20px 40px;display:flex;flex-direction:column;gap:28px}aside>*{flex:none}aside>.btn+.btn{margin-top:-18px}
 aside h4{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;margin-bottom:12px}
 aside h4 .i{color:var(--pr)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -854,7 +912,7 @@ kbd{border:1px solid var(--bd);border-radius:5px;padding:0 5px;font-size:11px;fo
  .acts button{height:34px;font-size:12px;gap:4px}.acts .hide{width:34px}
  .dc{font-size:11px;padding:2px 6px;left:8px;top:8px}.tg{left:8px;top:32px;font-size:9.5px}.fv{width:30px;height:30px;top:6px;right:6px}
  .list .im{width:88px;height:88px}
- .check{margin:20px 0;padding:18px}
+ .check{margin:20px 0;padding:18px}.setup{padding:18px 16px}.ptile{display:block;padding:9px}.ptile .i{display:none}.ptile b{font-size:12.5px}
  .picker{top:auto;bottom:0;left:0;transform:none;width:100%;max-height:88%;border-radius:20px 20px 0 0}
  .toast{bottom:calc(16px + env(safe-area-inset-bottom))}
 }
@@ -873,32 +931,62 @@ header .search input::placeholder{color:#5f6368;opacity:1}
   function scanUI() {
     return `<div><h4>${ic('scan', 15)}Scan</h4>
   ${P.locUI(store, esc)}
-  <p class="note" style="margin-top:6px">Each scan asks which categories to check. Last time: ${store.groups.length} of ${GROUPS.length}.</p></div>
- ${S.scanning ? `<button class="btn stop" data-act="stop">${ic('stop')}Stop scan</button>` : `<button class="btn" data-act="scan">${ic('scan')}Choose & scan</button>`}`;
+  <p class="note" style="margin-top:6px">Top discounts, Auto search or a Deep scan of the categories you pick.</p></div>
+ ${S.scanning ? `<button class="btn stop" data-act="stop">${ic('stop')}Stop scan</button>` : `<button class="btn" data-act="scan">${ic('scan')}Choose & scan</button><button class="btn ghost" data-act="autosearch" style="margin-top:8px">${ic('search', 16)}Auto search</button>`}`;
   }
-  // Asked before every scan: which categories, and how deep.
+  // Asked before every scan: how to look, for what, and which deals to show. Also shown on the empty first screen.
+  const optChip = (act, id, label, on) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}" data-id="${id}" aria-pressed="${on}">${label}</button>`;
+  const wordBox = (key, label, placeholder, value, max) => `<input class="fld" data-in="${key}" type="text" enterkeyhint="search" autocomplete="off" aria-label="${label}" placeholder="${placeholder}" value="${esc(value)}" maxlength="${max}">`;
+  function scanButton() {
+    const mode = store.scanMode, n = mode === 'auto' ? autoJobs().length : store.groups.length;
+    const label = mode === 'top' ? (S.kw.trim() ? 'Search' : 'Scan top discounts') : mode === 'auto' ? `Run ${n} ${n === 1 ? 'search' : 'searches'}` : `Scan ${n} ${n === 1 ? 'category' : 'categories'}`;
+    return `<button class="btn" data-act="pstart" ${mode === 'top' || n ? '' : 'disabled'}>${ic('scan')}<span id="pgo">${label}</span></button>`;
+  }
+  function scanFields() {
+    const mode = store.scanMode, d = scanDraft();
+    const lists = AUTO_LISTS.map(([id, name]) => optChip('alist', id, esc(name), store.autoLists.includes(id))).join('');
+    const pages = `<label class="row" style="margin-top:18px"><span>Pages per category</span><b>${store.depth}</b></label><input type="range" min="1" max="5" value="${store.depth}" data-in="depth">
+  <p class="note" style="margin-top:4px">More pages find more deals but take longer.</p>`;
+    return `<div class="seg modes" role="group" aria-label="Scan mode">${[['top', 'Top discounts'], ['auto', 'Auto search'], ['deep', 'Deep scan']].map(([id, label]) => `<button class="${mode === id ? 'on' : ''}" aria-pressed="${mode === id}" data-act="mode" data-v="${id}">${label}</button>`).join('')}</div>
+  <p class="note" style="margin-top:10px">${mode === 'top' ? `Checks all ${GROUPS.length} categories, ${TOP_PAGES} pages each.` : mode === 'auto' ? `Runs these searches on ${esc(PLATFORM)} for you and collects the biggest discounts.` : 'Checks only the categories you pick, as deep as you want.'}</p>
+  ${mode === 'auto' ? `<div class="opt" role="group" aria-label="Search lists"><h5>What to search</h5><div class="chips">${lists}</div>
+  <div class="row" style="margin-top:8px;justify-content:flex-start;gap:6px"><button class="chip" data-act="alistall">Select all</button><button class="chip" data-act="alistnone">Clear</button></div>
+  ${wordBox('autoWords', 'Your own searches, separated by commas', 'Your own, e.g. basmati rice, nutella', store.autoWords, 400)}
+  <p class="note" style="margin-top:4px">Separate with commas, up to ${OWN_WORDS_MAX}. Hunter remembers them.</p></div>` : ''}
+  ${mode === 'deep' ? `<div class="opt" role="group" aria-label="Categories"><h5>Categories</h5><div class="chips">${GROUPS.map(groupChip).join('')}</div>
+  <div class="row" style="margin-top:8px;justify-content:flex-start;gap:6px"><button class="chip" data-act="all">Select all</button><button class="chip" data-act="none">Clear</button></div>${pages}</div>` : ''}
+  <div class="opt" role="group" aria-label="Presets"><h5>Presets</h5><div class="ptiles">${SCAN_PRESETS.map(([id, name, text, disc, max, icon]) => { const on = d.minDisc === disc && d.maxPrice === max; return `<button class="ptile ${on ? 'on' : ''}" data-act="spreset" data-id="${id}" aria-pressed="${on}">${ic(icon, 16)}<span><b>${name}</b><small>${text}</small></span></button>`; }).join('')}</div></div>
+  <div class="opt" role="group" aria-label="Minimum discount"><h5>Discount</h5><div class="chips">${[...new Set([0, 30, 50, 60, 70, 80, d.minDisc])].sort((x, y) => x - y).map(v => optChip('sdisc', v, v ? v + '%+' : 'Any', d.minDisc === v)).join('')}</div></div>
+  <div class="opt" role="group" aria-label="Maximum price"><h5>Price</h5><div class="chips">${[...new Set([0, 50, 100, 200, 500, d.maxPrice])].sort((x, y) => x - y).map(v => optChip('sprice', v, v ? 'Under ' + $inr(v) : 'Any price', d.maxPrice === v)).join('')}</div></div>
+  <label class="opt"><h5>Sort</h5><select data-in="ssort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${d.sort === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label>
+  ${mode === 'top' ? `<div class="opt"><h5>Looking for something?</h5>${wordBox('kw', 'Product or brand to search for', 'Product or brand, e.g. atta', S.kw, 60)}
+  <p class="note" style="margin-top:4px">Searches ${esc(PLATFORM)} for it, at any discount and price unless you tap one above. Leave empty to scan every category.</p></div>` : ''}`;
+  }
   function pickerUI() {
-    const top = store.scanMode === 'top', n = top ? GROUPS.length : store.groups.length;
-    const modes = `<div class="seg modes" role="group" aria-label="Scan mode"><button class="${top ? 'on' : ''}" aria-pressed="${top}" data-act="mode" data-v="top">Top discounts</button><button class="${top ? '' : 'on'}" aria-pressed="${!top}" data-act="mode" data-v="deep">Deep scan</button></div>`;
-    if (top) return `<div class="scrim" data-act="pclose" style="z-index:6"></div><div class="picker" role="dialog" aria-label="Choose what to scan">
- <div class="ph"><div><b>What should Hunter scan?</b><small>${esc(PLATFORM)} · quick sweep of every category</small></div><button class="ib soft" data-act="pclose" title="Close">${ic('x')}</button></div>
- <div class="pb">${modes}
-  <p class="note" style="margin-top:12px">Checks all ${GROUPS.length} categories, ${TOP_PAGES} pages each, and ranks the biggest discounts first.</p>
-  <label class="row" style="margin-top:16px"><span>Looking for something?</span></label><input class="fld" data-in="kw" type="text" enterkeyhint="search" autocomplete="off" aria-label="Product or brand to search for" placeholder="Product or brand, e.g. atta" value="${esc(S.kw)}" maxlength="60">
-  <p class="note" style="margin-top:4px">Type a product to search ${esc(PLATFORM)} for it, at any discount. Leave this empty to scan every category.</p></div>
- <div class="pf"><button class="btn ghost" data-act="pclose">Cancel</button><button class="btn" data-act="pstart">${ic('scan')}<span id="pgo">${S.kw.trim() ? 'Search' : 'Scan top discounts'}</span></button></div></div>`;
     return `<div class="scrim" data-act="pclose" style="z-index:6"></div><div class="picker" role="dialog" aria-label="Choose what to scan">
- <div class="ph"><div><b>What should Hunter scan?</b><small>${esc(PLATFORM)} · pick one or more categories</small></div><button class="ib soft" data-act="pclose" title="Close">${ic('x')}</button></div>
- <div class="pb">${modes}<div class="chips" style="margin-top:12px">${GROUPS.map(groupChip).join('')}</div>
-  <div class="row" style="margin-top:12px;justify-content:flex-start;gap:6px"><button class="chip" data-act="all">Select all</button><button class="chip" data-act="none">Clear</button></div>
-  <label class="row" style="margin-top:20px"><span>Pages per category</span><b>${store.depth}</b></label><input type="range" min="1" max="5" value="${store.depth}" data-in="depth">
-  <p class="note" style="margin-top:4px">More pages find more deals but take longer.</p></div>
- <div class="pf"><button class="btn ghost" data-act="pclose">Cancel</button><button class="btn" data-act="pstart" ${n ? '' : 'disabled'}>${ic('scan')}Scan ${n} ${n === 1 ? 'category' : 'categories'}</button></div></div>`;
+ <div class="ph"><div><b>What should Hunter scan?</b><small>${esc(PLATFORM)}</small></div><button class="ib soft" data-act="pclose" title="Close">${ic('x')}</button></div>
+ <div class="pb">${scanFields()}</div>
+ <div class="pf"><button class="btn ghost" data-act="pclose">Cancel</button>${scanButton()}</div></div>`;
+  }
+  // The first screen: the same options, ready to start, and why the last scan came back empty.
+  function setupUI() {
+    const bad = scanInfo && scanInfo.mode !== 'search' && !S.ctl.stop, error = (scanLog.find(r => r.error) || {}).error || '';
+    const why = !bad ? null : error ? { title: 'The scan came back empty', hint: error } : scanInfo.mode === 'auto' ? { title: 'The scan came back empty', hint: 'Instamart returned no products for these searches. Check your delivery location, then try again.' } : imDiagMessage(imDiag.reason || 'category-empty');
+    return `${why ? `<div class="setup warn" role="status">${ic('info', 20)}<div><b>${esc(why.title)}</b><p>${esc(why.hint)}</p></div></div>` : ''}${S.pick ? '' : `<section class="setup" aria-label="Scan options"><h3>Find deals</h3>${scanFields()}${scanButton()}</section>`}`;
+  }
+  function startScan() {
+    const mode = store.scanMode;
+    if (mode === 'deep' && !store.groups.length) { toast('Pick at least one category'); return; }
+    if (mode === 'auto' && !autoJobs().length) { toast('Pick a list or type your own searches'); return; }
+    const touched = commitDraft();
+    if (mode === 'top' && S.kw.trim()) { S.keepFilters = touched; searchStore(S.kw); return; }
+    if (mode !== 'deep' || searchActive()) { S.q = ''; S.kw = ''; }
+    S.pick = false; render(); scan();
   }
   function openPicker() {
     if (OFFSITE) { toast('Open ' + PLATFORM + ' to fetch live deals.'); return; }
     if (S.scanning) return;
-    sideOpen = false; S.kw = S.q; S.pick = true; render();
+    sideOpen = false; S.kw = S.q; S.draft = null; S.pick = true; render();
   }
   // Telegram setup, opened from the header.
   function tgModal() {
@@ -931,7 +1019,7 @@ header .search input::placeholder{color:#5f6368;opacity:1}
  ${typeof captureUI === 'function' && !OFFSITE ? captureUI() : scanUI()}
  <div><h4>${ic('sliders', 15)}Filters</h4>
   <label class="row"><span>Min discount</span><b>${minDiscNow()}%</b></label><input type="range" min="0" max="90" step="5" value="${minDiscNow()}" data-in="minDisc">
-  <label class="row" style="margin-top:14px"><span>Max price</span><b>${store.maxPrice ? $inr(store.maxPrice) : 'Any'}</b></label><input type="range" min="0" max="2000" step="50" value="${store.maxPrice}" data-in="maxPrice">
+  <label class="row" style="margin-top:14px"><span>Max price</span><b>${maxPriceNow() ? $inr(maxPriceNow()) : 'Any'}</b></label><input type="range" min="0" max="2000" step="50" value="${maxPriceNow()}" data-in="maxPrice">
   <label class="sw" style="margin-top:16px"><input type="checkbox" data-in="stockOnly" ${store.stockOnly ? 'checked' : ''}> In stock only</label>
   <label class="sw" style="margin-top:10px"><input type="checkbox" data-in="favOnly" ${S.favOnly ? 'checked' : ''}> Saved only</label>
   <label class="sw" style="margin-top:10px"><input type="checkbox" data-in="newOnly" ${S.newOnly ? 'checked' : ''}> New or price dropped</label></div>
@@ -953,7 +1041,6 @@ header .search input::placeholder{color:#5f6368;opacity:1}
     return `<div class="check"><h3>Open ${esc(PLATFORM)} to see live deals</h3><p class="note" style="font-size:14px">PriceDrop Hunter reads live prices inside your own ${esc(PLATFORM)} tab, so it can only fetch deals there.</p><p class="note" style="font-size:14px;margin-top:8px"><b>Userscript installed?</b> Hunter opens by itself on the store. <b>Using the bookmark?</b> After the store opens, tap your PriceDrop Hunter bookmark again on that page.</p><a class="btn" href="${STORE_URL}#pricedrop" target="_blank" rel="noopener" style="margin-top:16px;text-decoration:none">${ic('ext')}Open ${esc(PLATFORM)}</a></div>`;
   }
   function checklist() {
-    const capture = typeof captureUI === 'function';
     const loc = typeof fkLocCheck === 'function' ? fkLocCheck() : (typeof P !== 'undefined' && P.locCheck ? P.locCheck() : null);
     const rows = [
       [true, 'You are on ' + PLATFORM, ''],
@@ -961,7 +1048,7 @@ header .search input::placeholder{color:#5f6368;opacity:1}
       [typeof GM_xmlhttpRequest === 'function' ? true : null, 'Userscript installed', 'Optional. Recommended for reliable Telegram alerts.'],
       [tgReady() ? true : null, 'Telegram connected', 'Optional. Press Telegram in the top bar to connect your bot.']
     ];
-    return `<div class="check"><h3>Before your first ${capture ? 'capture' : 'scan'}</h3>${rows.map(([ok, t, hint]) => `<div class="ck ${ok ? 'ok' : ok === false ? 'no' : 'q'}"><span>${ic(ok ? 'check' : ok === false ? 'x' : 'info', 15)}</span><div><b>${t}</b>${!ok && hint ? `<p>${hint}</p>` : ''}</div></div>`).join('')}<button class="btn" data-act="scan" style="margin-top:16px">${ic('scan')}Scan deals</button></div>`;
+    return `<div class="check"><h3>Before your first scan</h3>${rows.map(([ok, t, hint]) => `<div class="ck ${ok ? 'ok' : ok === false ? 'no' : 'q'}"><span>${ic(ok ? 'check' : ok === false ? 'x' : 'info', 15)}</span><div><b>${t}</b>${!ok && hint ? `<p>${hint}</p>` : ''}</div></div>`).join('')}</div>`;
   }
   function card(p, fav, qtyMap) {
     const inList = qtyMap[p.id];
@@ -1014,7 +1101,7 @@ header .search input::placeholder{color:#5f6368;opacity:1}
   function mainView() {
     if (OFFSITE) return `<main id="main">${offsiteCard()}</main>`;
     if (searchActive() && !S.products.size && !S.scanning) return `<main id="main">${searchEmpty()}</main>`;
-    if (!S.products.size && !S.scanning) return `<main id="main">${searchNote(0)}${checklist()}</main>`;
+    if (!S.products.size && !S.scanning) return `<main id="main">${searchNote(0)}${setupUI()}${store.lastScan ? '' : checklist()}</main>`;
     const list = filtered();
     const tabs = [['best', 'Best deals'], ['all', 'All deals'], ['saved', 'Saved' + (store.favs.length ? ' · ' + store.favs.length : '')]];
     const head = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join('')}${S.scanning ? `<span class="live">${ic('scan', 14)}Scanning ${S.done}/${S.total}</span>` : ''}</div>`;
@@ -1046,15 +1133,17 @@ header .search input::placeholder{color:#5f6368;opacity:1}
     const dark = store.theme === 'dark' || (store.theme === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches);
     const keepScroll = (root.getElementById('main') || {}).scrollTop || 0;
     const sideScroll = (root.querySelector('aside') || {}).scrollTop || 0;
+    const pbScroll = (root.querySelector('.pb') || {}).scrollTop || 0;
+    const pressed = root.activeElement && root.activeElement.matches && root.activeElement.matches('.pb [data-act],.setup [data-act]') ? Object.assign({}, root.activeElement.dataset) : null;
     const focused = root.activeElement && root.activeElement.dataset ? root.activeElement.dataset.in : null;
     const count = Object.values(store.list).reduce((a, b) => a + b, 0);
     const pct = S.total ? Math.round(S.done / S.total * 100) : 0;
-    const capture = typeof captureUI === 'function' && !OFFSITE;
+    const redraw = !!root.querySelector('.picker');
     app.className = 'app' + (dark ? ' dark' : '');
     app.innerHTML = `<header><button class="ib menu-btn" data-act="side" title="Menu">${ic('menu')}</button>
  <div class="logo"><span class="mk">${ic('arrowdown', 20)}</span><div><b>Swiggy Instamart Deals</b><span class="build-badge">v${BUILD.version}</span><small><i class="plat">${esc(PLATFORM)}</i>${OFFSITE ? '<span class="flag">Not on store</span>' : ''}</small></div></div>
  <form class="search" role="search">${ic('search', 17)}<input data-in="q" type="text" enterkeyhint="search" autocomplete="off" aria-label="Search ${esc(PLATFORM)}" placeholder="Search ${esc(PLATFORM)} for a product or brand" value="${esc(S.q)}">${OFFSITE || S.scanning ? '' : '<button type="submit" class="go">Search</button>'}</form><span class="sp"></span>
- ${capture ? '' : S.scanning ? `<button class="sb stop" data-act="stop">${ic('stop', 16)}<span class="lb">Stop</span></button>` : `<button class="sb" data-act="scan">${ic('scan', 16)}<span class="lb">Scan</span></button>`}
+ ${OFFSITE ? '' : S.scanning ? `<button class="sb stop" data-act="stop">${ic('stop', 16)}<span class="lb">Stop</span></button>` : `<button class="sb" data-act="scan">${ic('scan', 16)}<span class="lb">Scan</span></button>`}
  <button class="hb tgb" data-act="tgopen" title="Telegram alerts">${ic('send', 16)}<span class="lb">Telegram</span><span class="dot ${store.tg.on && tgReady() ? 'on' : ''}"></span></button>
  <button class="ib" data-act="theme" title="${dark ? 'Light' : 'Dark'} mode">${ic(dark ? 'sun' : 'moon')}</button>
  <button class="hb" data-act="panel" title="Shopping list">${ic('bag')}<span class="lb">List</span>${count ? `<span class="n">${count}</span>` : ''}</button>
@@ -1063,6 +1152,9 @@ header .search input::placeholder{color:#5f6368;opacity:1}
  <div class="body">${sideOpen ? '<div class="scrim side" data-act="side"></div>' : ''}${sidebar()}${mainView()}</div>${S.panel ? '<div class="scrim" data-act="closepanel"></div>' : ''}${drawer()}${S.pick ? pickerUI() : ''}${S.tgm ? tgModal() : ''}<div class="toast" id="toast"></div>`;
     const m = root.getElementById('main'); if (m) m.scrollTop = keepScroll;
     const a = root.querySelector('aside'); if (a) a.scrollTop = sideScroll;
+    if (redraw) root.querySelectorAll('.picker,.scrim').forEach(el => { el.style.animation = 'none'; }); // fade in once, not on every tap
+    const pb = root.querySelector('.pb'); if (pb) pb.scrollTop = pbScroll;
+    if (pressed) { const el = [...root.querySelectorAll('.pb [data-act],.setup [data-act]')].find(x => x.dataset.act === pressed.act && x.dataset.id === pressed.id && x.dataset.v === pressed.v); if (el) el.focus({ preventScroll: true }); }
     if (focused === 'q') { const i = root.querySelector('[data-in=q]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   }
   let rq = 0;
@@ -1153,15 +1245,17 @@ header .search input::placeholder{color:#5f6368;opacity:1}
   root.addEventListener('input', e => {
     const k = e.target.dataset && e.target.dataset.in; if (!k) return;
     if (k === 'kw') { S.kw = e.target.value; const b = root.getElementById('pgo'); if (b) b.textContent = S.kw.trim() ? 'Search' : 'Scan top discounts'; return; }
+    if (k === 'autoWords') { store.autoWords = e.target.value; save(); const b = root.getElementById('pgo'); if (b) { const n = autoJobs().length; b.textContent = `Run ${n} ${n === 1 ? 'search' : 'searches'}`; b.parentNode.disabled = !n; } return; }
     if (k === 'q') { S.q = e.target.value; reFilter(); return; }
     if (P.locInput(k, e.target.value)) return;
     if (k === 'tgToken' || k === 'tgChat') { store.tg[k === 'tgToken' ? 'token' : 'chat'] = e.target.value.trim(); save(); return; }
     if (k === 'tgMin') { store.tg.minDisc = +e.target.value; save(); const b = root.getElementById('tgminv'); if (b) b.textContent = store.tg.minDisc + '% off'; return; }
-    if (k === 'depth' || k === 'minDisc' || k === 'maxPrice') { if (k === 'minDisc') S.anyDisc = false; store[k] = +e.target.value; save(); S.shown = 60; render(); return; }
+    if (k === 'depth' || k === 'minDisc' || k === 'maxPrice') { if (k === 'minDisc') S.anyDisc = false; if (k === 'maxPrice') S.anyPrice = false; if (k !== 'depth') S.draft = null; store[k] = +e.target.value; save(); S.shown = 60; render(); return; }
   });
   root.addEventListener('change', e => {
     const k = e.target.dataset && e.target.dataset.in; if (!k) return;
-    if (k === 'kw') return;
+    if (k === 'kw' || k === 'autoWords') return;
+    if (k === 'ssort') { scanDraft().sort = e.target.value; return; }
     const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     if (k === 'tgOn' || k === 'tgDrops' || k === 'tgWatch') {
       store.tg[{ tgOn: 'on', tgDrops: 'drops', tgWatch: 'watch' }[k]] = v; save(); render();
@@ -1181,7 +1275,7 @@ header .search input::placeholder{color:#5f6368;opacity:1}
     searchStore(S.q);
   });
   root.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.isComposing && e.target.dataset && e.target.dataset.in === 'kw' && S.kw.trim()) { e.preventDefault(); searchStore(S.kw); }
+    if (e.key === 'Enter' && !e.isComposing && e.target.dataset && (e.target.dataset.in === 'kw' && S.kw.trim() || e.target.dataset.in === 'autoWords')) { e.preventDefault(); startScan(); }
   });
   root.addEventListener('click', e => {
     const el = e.target.closest('[data-act]'); if (!el) return;
@@ -1199,13 +1293,17 @@ header .search input::placeholder{color:#5f6368;opacity:1}
       case 'none': store.groups = []; save(); render(); break;
       case 'scan': openPicker(); break;
       case 'pstart':
-        if (store.scanMode !== 'top' && !store.groups.length) { toast('Pick at least one category'); break; }
-        if (store.scanMode === 'top' && S.kw.trim()) { searchStore(S.kw); break; }
-        if (store.scanMode === 'top') S.q = ''; else if (searchActive()) { S.q = ''; S.kw = ''; }
-        S.pick = false; render(); scan(); break;
-      case 'mode': store.scanMode = el.dataset.v === 'deep' ? 'deep' : 'top'; save(); render(); break;
+        startScan(); break;
+      case 'mode': if (['top', 'auto', 'deep'].includes(el.dataset.v)) store.scanMode = el.dataset.v; save(); render(); break;
+      case 'autosearch': store.scanMode = 'auto'; save(); openPicker(); break;
+      case 'alist': store.autoLists = store.autoLists.includes(id) ? store.autoLists.filter(x => x !== id) : store.autoLists.concat(id); save(); render(); break;
+      case 'alistall': store.autoLists = AUTO_LISTS.map(l => l[0]); save(); render(); break;
+      case 'alistnone': store.autoLists = []; save(); render(); break;
+      case 'spreset': { const p = SCAN_PRESETS.find(x => x[0] === id); if (p) Object.assign(scanDraft(), { minDisc: p[3], maxPrice: p[4], touched: true }); render(); break; }
+      case 'sdisc': Object.assign(scanDraft(), { minDisc: +id, touched: true }); render(); break;
+      case 'sprice': Object.assign(scanDraft(), { maxPrice: +id, touched: true }); render(); break;
       case 'debug': copy(debugReport(), 'Debug report copied'); break;
-      case 'pclose': S.pick = false; render(); break;
+      case 'pclose': S.pick = false; S.draft = null; render(); break;
       case 'livesearch': searchStore(S.q || S.searchTerm); break;
       case 'stop': S.ctl.stop = true; toast('Stopping…'); break;
       case 'autoscroll': if (typeof autoScroll === 'function') autoScroll(); break;
@@ -1243,7 +1341,7 @@ header .search input::placeholder{color:#5f6368;opacity:1}
     if (retired) return;
     if (host.style.display === 'none') return;
     const typing = root.activeElement && /INPUT|SELECT/.test(root.activeElement.tagName);
-    if (e.key === 'Escape' && (S.pick || S.tgm)) { S.pick = false; S.tgm = false; render(); }
+    if (e.key === 'Escape' && (S.pick || S.tgm)) { S.pick = false; S.draft = null; S.tgm = false; render(); }
     else if (e.key === 'Escape') { if (S.panel) { S.panel = false; render(); } else if (typing) root.activeElement.blur(); else api.hide(); }
     else if (!typing && !e.metaKey && !e.ctrlKey) {
       if (e.key === '/') { e.preventDefault(); const i = root.querySelector('[data-in=q]'); i && i.focus(); }

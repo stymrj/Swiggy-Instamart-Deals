@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.4.0 — 2026-12-25
+- New: Auto search. Hunter runs up to 56 everyday searches by itself (eight lists, from grocery to electronics, plus your own words) and collects the biggest discounts. It stops at once if Swiggy refuses, and says why.
+- New: scan options like Amazon Now Deals: one-tap presets (Grocery steals, Biggest discounts, Wider search), discount, price and sort. They are in the scan dialog and on the first screen, for Top discounts, Auto search and Deep scan.
+- New: the Scan button is in the top bar, also on phones.
+- A typed search now ignores the maximum price as well as the minimum discount, unless you choose one for it in the scan dialog.
+- An empty scan says why. The dialog keeps its place when you tap an option.
+
 ## v2.3.1 — 2026-12-25
 - Fixed: Hunter now works on instamart.in, Instamart's own site. Before, it said "Open Swiggy Instamart" there and sent no requests. swiggy.com/instamart still works. With the userscript, update it once so it also runs on instamart.in.
 - The store id is also found in cookies and in nested saved data.

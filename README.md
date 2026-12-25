@@ -17,6 +17,8 @@ no account.
 - Unit price (per kg, litre or piece) with a value sort
 - One-tap presets: under ₹99, 50% off, save ₹100+, price drops, lowest ever,
   best value
+- Auto search: runs everyday searches and your own words by itself, biggest discounts first
+- Scan presets: 70%+ under ₹50, 80%+, 50%+ at any price
 - Product search: type a product or brand and press Enter to search Swiggy Instamart itself, at any discount. Commas separate products (`atta, rice`)
 - Filters: search, category, brand, maximum price, minimum discount, stock,
   saved items · Shopping list with quantities, total and total savings
@@ -82,7 +84,14 @@ Violentmonkey. A small Deals button appears on every swiggy.com page.
 
 1. Open swiggy.com/instamart or instamart.in and set your delivery location (Hunter reads
    your dark-store id from that page — no manual paste needed).
-2. Open Hunter, press **Choose & scan**, pick categories, press Scan.
+2. Open Hunter, press **Scan** and choose how to look:
+   - **Top discounts** checks every category.
+   - **Auto search** runs everyday searches for you. Pick lists such as
+     Snacks & sweets, and add your own words, separated by commas.
+   - **Deep scan** checks only the categories you pick, more pages deep.
+
+   Tap a preset (Grocery steals, Biggest discounts, Wider search) or set
+   discount, price and sort yourself, then start.
 3. Heart a deal to save it; **Add to list** builds a shopping list.
 4. **Auto-scroll this page instead** still works as a capture fallback:
    open a category, auto-scroll to load more, and Hunter collects the
