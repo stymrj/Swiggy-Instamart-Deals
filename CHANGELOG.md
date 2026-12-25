@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.5.1 — 2026-12-25
+- Fixed: Self-test showed no message. The search box is wider, so its hint is no longer cut off.
+
 ## v2.5.0 — 2026-12-25
 - The sidebar is gone, so deals use the full width. Filters sit in one row above the deals. Export, self-test and scan details open in a pop-up from the new Tools button.
 - A filter list you have open no longer closes while a scan is running.

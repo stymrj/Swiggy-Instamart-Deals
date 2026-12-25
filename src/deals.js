@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  const BUILD = { version: '2.5.0' };
+  const BUILD = { version: '2.5.1' };
   const RELEASE_URL = 'https://satyamraj.in/Swiggy-Instamart-Deals/';
   function isNewerVersion(candidate, current) {
     const valid = /^\d+\.\d+\.\d+$/;
@@ -723,7 +723,7 @@ header{display:flex;align-items:center;gap:10px;padding:0 18px;height:68px;flex:
 .scan-log summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--mt);margin-top:8px}.scan-log div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;padding:6px 0;border-bottom:1px solid var(--bd);font-size:12px}.scan-log div span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.scan-log div b{white-space:nowrap}.scan-log div small{flex-basis:100%;color:var(--hot)}.scan-log div.bad span{color:var(--hot)}
 .plat{font-style:normal;background:#ffd43b;color:#111;font-weight:800;border-radius:6px;padding:1px 7px;font-size:11.5px;letter-spacing:.01em;white-space:nowrap}
 .flag{font-size:10.5px;font-weight:800;background:rgba(255,255,255,.2);border-radius:5px;padding:0 6px;letter-spacing:.03em;text-transform:uppercase}
-.search{flex:1;max-width:540px;min-width:140px;position:relative;display:flex;align-items:center}
+.search{flex:99;max-width:540px;min-width:140px;position:relative;display:flex;align-items:center}
 .search .i{position:absolute;left:13px;color:#7a808c;pointer-events:none}
 .search input{width:100%;height:42px;border:0;border-radius:12px;padding:0 92px 0 40px;background:#fff;color:#111;outline:0;font-size:14px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .search input:focus{box-shadow:0 0 0 3px rgba(255,255,255,.35)}
@@ -1327,7 +1327,7 @@ aside>.toolhead,aside>.sidehead{position:sticky;top:-18px;z-index:1;margin:-18px
       case 'livesearch': searchStore(S.q || S.searchTerm); break;
       case 'stop': S.ctl.stop = true; toast('Stopping…'); break;
       case 'autoscroll': if (typeof autoScroll === 'function') autoScroll(); break;
-      case 'selftest': { const r = runSelfTest(); S.selfTest = r; toast(r.pass ? `Self-test PASS · cards ${r.cards}/5 · listing ${r.listing}/1` : 'Self-test FAIL — parsers did not match the sample data'); render(); break; }
+      case 'selftest': { const r = runSelfTest(); S.selfTest = r; render(); toast(r.pass ? `Self-test PASS · cards ${r.cards}/5 · listing ${r.listing}/1` : 'Self-test FAIL — parsers did not match the sample data'); break; }
       case 'json': { const a2 = document.createElement('a'); a2.href = URL.createObjectURL(new Blob([toJsonExport(filtered())], { type: 'application/json' })); a2.download = 'instamart-deals.json'; a2.click(); toast('JSON downloaded'); break; }
       case 'tgtest': tgTest(); break;
       case 'bell': case 'tgopen': sideOpen = false; S.pick = false; S.tgm = true; render(); break;
